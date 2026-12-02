@@ -2,6 +2,15 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   devIndicators: false,
+  // Pin the project root so a lockfile in a parent directory is never picked up instead.
+  turbopack: {
+    root: __dirname,
+  },
+  experimental: {
+    // A restored .next/cache can serve stale compiled CSS on fresh builds, so start production builds cold.
+    turbopackFileSystemCacheForBuild: false,
+    optimizePackageImports: ['framer-motion', 'motion'],
+  },
   images: {
     remotePatterns: [
       {
