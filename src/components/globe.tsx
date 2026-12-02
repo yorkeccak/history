@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState, useImperativeHandle, forwardRef } from 'react';
-import mapboxgl from 'mapbox-gl';
+import type mapboxgl from 'mapbox-gl';
 import 'mapbox-gl/dist/mapbox-gl.css';
 
 export type GlobeTheme =
@@ -27,8 +27,26 @@ export interface GlobeRef {
   selectRandomLocation: () => void;
 }
 
+type MapboxModule = typeof import('mapbox-gl').default;
+
+let mapboxPromise: Promise<MapboxModule> | null = null;
+
+// mapbox-gl is large and browser-only, so load it in its own chunk instead of the initial page bundle.
+function loadMapbox(): Promise<MapboxModule> {
+  mapboxPromise ??= import('mapbox-gl')
+    .then((mod) => mod.default)
+    .catch((err) => {
+      mapboxPromise = null;
+      throw err;
+    });
+  return mapboxPromise;
+}
+
 // Suppress Mapbox abort errors globally - these are harmless and occur during normal operations
 if (typeof window !== 'undefined') {
+  // Start fetching mapbox-gl while the page hydrates
+  loadMapbox().catch(() => {});
+
   // Add global error event listener to catch unhandled Mapbox AbortErrors
   const handleError = (event: ErrorEvent) => {
     if (event.error?.name === 'AbortError' || event.message?.includes('aborted')) {
@@ -59,7 +77,8 @@ export const Globe = forwardRef<GlobeRef, GlobeProps>(function Globe({ onLocatio
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!mapContainerRef.current) return;
+    const container = mapContainerRef.current;
+    if (!container) return;
 
     const mapboxToken = process.env.NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN;
 
@@ -69,11 +88,15 @@ export const Globe = forwardRef<GlobeRef, GlobeProps>(function Globe({ onLocatio
       return;
     }
 
-    mapboxgl.accessToken = mapboxToken;
+    let cancelled = false;
 
-    try {
+    loadMapbox().then((mapboxgl) => {
+      if (cancelled) return;
+
+      mapboxgl.accessToken = mapboxToken;
+
       const map = new mapboxgl.Map({
-        container: mapContainerRef.current,
+        container,
         // Use selected theme style
         style: `mapbox://styles/mapbox/${theme}`,
         center: initialCenter || [0, 30], // Use provided center or default world view
@@ -286,12 +309,14 @@ export const Globe = forwardRef<GlobeRef, GlobeProps>(function Globe({ onLocatio
         map.getCanvas().style.cursor = '';
       });
 
-    } catch (err) {
+    }).catch(() => {
+      if (cancelled) return;
       setError('Failed to initialize map');
       setIsLoading(false);
-    }
+    });
 
     return () => {
+      cancelled = true;
       if (mapRef.current) {
         try {
           // Remove the map - this will clean up all event listeners automatically
@@ -351,6 +376,7 @@ export const Globe = forwardRef<GlobeRef, GlobeProps>(function Globe({ onLocatio
             const locationName = selectedFeature.place_name || selectedFeature.text || `Location (${lat.toFixed(2)}, ${lng.toFixed(2)})`;
 
             // Add a marker
+            const mapboxgl = await loadMapbox();
             new mapboxgl.Marker({ color: '#FF6B6B' })
               .setLngLat([lng, lat])
               .setPopup(

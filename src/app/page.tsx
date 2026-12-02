@@ -7,8 +7,8 @@ import { track } from '@vercel/analytics';
 import { CheckCircle, AlertCircle, Sparkles, Shuffle } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import Image from 'next/image';
+import dynamic from 'next/dynamic';
 import { Globe, GlobeTheme } from '@/components/globe';
-import { HistoryResearchInterface } from '@/components/history-research-interface';
 import { AuthModal } from '@/components/auth/auth-modal';
 import { useAuthStore } from '@/lib/stores/use-auth-store';
 import { Sidebar } from '@/components/sidebar';
@@ -16,6 +16,13 @@ import BottomBar from '@/components/bottom-bar';
 import { ResearchConfirmationDialog } from '@/components/research-confirmation-dialog';
 import { SettingsModal } from '@/components/user/settings-modal';
 import { SubscriptionModal } from '@/components/user/subscription-modal';
+
+// The research overlay (markdown rendering, galleries, mini globe) only opens after a location is picked,
+// so keep it out of the initial bundle.
+const HistoryResearchInterface = dynamic(
+  () => import('@/components/history-research-interface').then((mod) => mod.HistoryResearchInterface),
+  { loading: () => <div className="fixed inset-0 bg-background/70 backdrop-blur-md z-50" /> }
+);
 
 function HomeContent() {
   const { user, valyuAccessToken, loading } = useAuthStore();
@@ -77,6 +84,8 @@ function HomeContent() {
 
   const handleLocationClick = useCallback(async (location: { name: string; lat: number; lng: number }, taskId?: string) => {
     track('location_clicked', { location: location.name });
+    // Warm the research overlay chunk while the user confirms
+    void import('@/components/history-research-interface');
 
     // If this is loading existing research (has taskId), allow it
     if (taskId) {
