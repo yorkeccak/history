@@ -104,7 +104,7 @@ Self-hosted mode is the recommended way to run History locally. It requires only
 
 ### Prerequisites
 
-- Node.js 18+
+- Node.js 22+ (Next.js 16 requires 20.9 or later)
 - pnpm (`npm install -g pnpm`)
 - Valyu DeepResearch API key ([get one free at platform.valyu.ai](https://platform.valyu.ai))
 - Mapbox access token ([get one free at mapbox.com](https://account.mapbox.com))
