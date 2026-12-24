@@ -287,10 +287,10 @@ export async function POST(req: Request) {
             const statusData = await statusResponse.json();
 
             if (statusData.status === 'running') {
-              if (!isSelfHosted && !hasSetRunning) {
+              if (!isSelfHosted && user && !hasSetRunning) {
                 hasSetRunning = true;
                 try {
-                  await db.updateResearchTaskByDeepResearchId(taskId, {
+                  await db.updateResearchTaskByDeepResearchId(taskId, user.id, {
                     status: 'running',
                   });
                 } catch (error) {
@@ -385,9 +385,9 @@ export async function POST(req: Request) {
                 });
               }
 
-              if (!isSelfHosted) {
+              if (!isSelfHosted && user) {
                 try {
-                  await db.updateResearchTaskByDeepResearchId(taskId, {
+                  await db.updateResearchTaskByDeepResearchId(taskId, user.id, {
                     status: 'completed',
                     completed_at: new Date(),
                   });
@@ -404,9 +404,9 @@ export async function POST(req: Request) {
                 )
               );
             } else if (statusData.status === 'failed') {
-              if (!isSelfHosted) {
+              if (!isSelfHosted && user) {
                 try {
-                  await db.updateResearchTaskByDeepResearchId(taskId, {
+                  await db.updateResearchTaskByDeepResearchId(taskId, user.id, {
                     status: 'failed',
                     completed_at: new Date(),
                   });

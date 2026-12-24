@@ -13,7 +13,7 @@ import { Favicon } from '@/components/ui/favicon';
 import { ReasoningDialog } from '@/components/reasoning-dialog';
 import { calculateAgentMetrics } from '@/lib/metrics-calculator';
 import { useAuthStore } from '@/lib/stores/use-auth-store';
-import { loadValyuTokens } from '@/lib/valyu-oauth';
+import { getValidAccessToken, loadValyuTokens } from '@/lib/valyu-oauth';
 import { Globe } from '@/components/globe';
 
 interface Source {
@@ -67,6 +67,12 @@ interface HistoryResearchInterfaceProps {
   customInstructions?: string;
   initialImages?: string[];
   excludedSources?: string[];
+  sharedReport?: {
+    content: string;
+    sources: Source[];
+    images: ResearchImage[];
+    messages: Message[];
+  };
 }
 
 const AnimatedDots = ({ isActive }: { isActive: boolean }) => {
@@ -248,16 +254,16 @@ const TimelineItem = ({ item, idx, timeline, animated = true }: { item: any; idx
   return null;
 };
 
-export function HistoryResearchInterface({ location, onClose, onTaskCreated, initialTaskId, customInstructions, initialImages, excludedSources }: HistoryResearchInterfaceProps) {
+export function HistoryResearchInterface({ location, onClose, onTaskCreated, initialTaskId, customInstructions, initialImages, excludedSources, sharedReport }: HistoryResearchInterfaceProps) {
   const { user, valyuAccessToken } = useAuthStore();
-  const [status, setStatus] = useState<'idle' | 'queued' | 'running' | 'completed' | 'error'>('idle');
+  const [status, setStatus] = useState<'idle' | 'queued' | 'running' | 'completed' | 'error'>(sharedReport ? 'completed' : 'idle');
   const [showMiniGlobe, setShowMiniGlobe] = useState(true);
-  const [content, setContent] = useState<string>('');
-  const [sources, setSources] = useState<Source[]>([]);
-  const [images, setImages] = useState<ResearchImage[]>([]);
+  const [content, setContent] = useState<string>(sharedReport?.content || '');
+  const [sources, setSources] = useState<Source[]>(sharedReport?.sources || []);
+  const [images, setImages] = useState<ResearchImage[]>(sharedReport?.images || []);
   const [error, setError] = useState<string | null>(null);
   const [progress, setProgress] = useState<{ current: number; total: number }>({ current: 0, total: 10 });
-  const [messages, setMessages] = useState<Message[]>([]);
+  const [messages, setMessages] = useState<Message[]>(sharedReport?.messages || []);
   const [taskId, setTaskId] = useState<string | null>(null);
   const [shouldContinuePolling, setShouldContinuePolling] = useState(false);
   const [messagesVersion, setMessagesVersion] = useState(0);
@@ -265,6 +271,7 @@ export function HistoryResearchInterface({ location, onClose, onTaskCreated, ini
   const [showReasoningDialog, setShowReasoningDialog] = useState(false);
   const [shareUrl, setShareUrl] = useState<string | null>(null);
   const [sharing, setSharing] = useState(false);
+  const [shareError, setShareError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [heroImages, setHeroImages] = useState<string[]>(initialImages || []);
   const [isGeneratingImage, setIsGeneratingImage] = useState(false);
@@ -287,45 +294,59 @@ export function HistoryResearchInterface({ location, onClose, onTaskCreated, ini
   const handleGlobeLocationClick = useCallback(() => {
   }, []);
 
-  const handleShare = async () => {
-    if (!user || !taskId) return;
+  const requestShare = async (method: 'POST' | 'DELETE') => {
+    if (!user || !taskId) return null;
 
     setSharing(true);
+    setShareError(null);
     try {
-      // Get the actual task ID from the database
-      const tasksResponse = await fetch('/api/research/tasks');
-      const { tasks } = await tasksResponse.json();
-      const task = tasks.find((t: any) => t.deepresearchId === taskId);
+      const headers: HeadersInit = { 'Content-Type': 'application/json' };
+      const accessToken = await getValidAccessToken();
+      if (accessToken) headers['Authorization'] = `Bearer ${accessToken}`;
 
-      if (!task) {
-        throw new Error('Task not found');
-      }
-
-      const response = await fetch('/api/research/share', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          taskId: task.id,
-          images: heroImages.length > 0 ? heroImages : undefined,
-        }),
-      });
-
-      if (!response.ok) throw new Error('Failed to share');
+      const response = method === 'POST'
+        ? await fetch('/api/research/share', {
+            method,
+            headers,
+            body: JSON.stringify({
+              deepresearchId: taskId,
+              images: heroImages.length > 0 ? heroImages : undefined,
+            }),
+          })
+        : await fetch(`/api/research/share?deepresearchId=${encodeURIComponent(taskId)}`, { method, headers });
 
       const data = await response.json();
-      setShareUrl(data.shareUrl);
-
-      // Copy to clipboard
-      await navigator.clipboard.writeText(data.shareUrl);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
+      if (!response.ok) throw new Error(data.error);
+      return data;
     } catch (error) {
-      // Fail silently - non-critical operation
+      const fallback = method === 'POST'
+        ? 'Could not share this report. Please try again.'
+        : 'This report may still be public. Please try again.';
+      const known = error instanceof Error && error.name === 'Error' && error.message;
+      setShareError(known || fallback);
+      return null;
     } finally {
       setSharing(false);
     }
   };
 
+  const handleShare = async () => {
+    const data = await requestShare('POST');
+    if (!data) return;
+
+    setShareUrl(data.shareUrl);
+    try {
+      await navigator.clipboard.writeText(data.shareUrl);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // The link is shown on the page, so it can still be copied by hand
+    }
+  };
+
+  const handleUnshare = async () => {
+    if (await requestShare('DELETE')) setShareUrl(null);
+  };
 
   const handleDownloadPdf = async () => {
     if (!taskId || !displayLocation) return;
@@ -548,7 +569,7 @@ export function HistoryResearchInterface({ location, onClose, onTaskCreated, ini
   const previousLocationRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!location || initialTaskId) return;
+    if (!location || initialTaskId || sharedReport) return;
     const locationKey = `${location.name}_${location.lat}_${location.lng}`;
     if (previousLocationRef.current !== locationKey) {
       previousLocationRef.current = locationKey;
@@ -736,7 +757,7 @@ export function HistoryResearchInterface({ location, onClose, onTaskCreated, ini
     };
 
     runResearch();
-  }, [location, initialTaskId]);
+  }, [location, initialTaskId, sharedReport]);
 
   useEffect(() => {
     if (!shouldContinuePolling || !taskId) return;
@@ -954,7 +975,7 @@ export function HistoryResearchInterface({ location, onClose, onTaskCreated, ini
           </div>
         </div>
         <div className="flex items-center gap-1 sm:gap-2 flex-shrink-0">
-          {status === 'completed' && (
+          {taskId && status === 'completed' && (
             <Button
               variant="ghost"
               size="sm"
@@ -970,7 +991,7 @@ export function HistoryResearchInterface({ location, onClose, onTaskCreated, ini
               <span className="hidden sm:inline">PDF</span>
             </Button>
           )}
-          {user && status === 'completed' && (
+          {user && taskId && status === 'completed' && (
             <Button
               variant="ghost"
               size="sm"
@@ -993,6 +1014,23 @@ export function HistoryResearchInterface({ location, onClose, onTaskCreated, ini
           </Button>
         </div>
         </div>
+
+        {(shareUrl || shareError) && (
+          <div className="border-b border-border/30 bg-background/60 px-3 sm:px-6 py-2 text-xs sm:text-sm flex flex-wrap items-center gap-x-3 gap-y-1 flex-shrink-0">
+            {shareError && <p role="alert" className="text-destructive">{shareError}</p>}
+            {shareUrl && (
+              <>
+                <p className="text-muted-foreground min-w-0 break-all">
+                  Anyone with this link can view the report:{' '}
+                  <a href={shareUrl} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">{shareUrl}</a>
+                </p>
+                <Button variant="outline" size="sm" onClick={handleUnshare} disabled={sharing}>
+                  Stop sharing
+                </Button>
+              </>
+            )}
+          </div>
+        )}
 
         {/* Content */}
         <div className="flex-1 overflow-hidden">
@@ -1232,7 +1270,7 @@ export function HistoryResearchInterface({ location, onClose, onTaskCreated, ini
                       transition={{ duration: 0.3, delay: 0.2 }}
                       className="text-xl sm:text-3xl font-bold text-primary mb-0.5 sm:mb-1"
                     >
-                      {metrics.wordsRead.toLocaleString()}
+                      {metrics.wordsRead.toLocaleString('en-US')}
                     </motion.p>
                     <p className="text-[9px] sm:text-xs font-medium text-muted-foreground uppercase tracking-wide">Words Read</p>
                   </div>

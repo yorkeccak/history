@@ -15,11 +15,14 @@ interface PhotoGalleryProps {
 export function PhotoGallery({ images, animationDelay = 0.2 }: PhotoGalleryProps) {
   const [isVisible, setIsVisible] = useState(false);
   const [isLoaded, setIsLoaded] = useState(false);
+  const [isMobile, setIsMobile] = useState(false);
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
 
   useEffect(() => {
     // First make the container visible with a fade-in
     const visibilityTimer = setTimeout(() => {
+      // Measured after mount so the server and browser render the same markup
+      setIsMobile(window.innerWidth < 640);
       setIsVisible(true);
     }, animationDelay * 1000);
 
@@ -119,8 +122,6 @@ export function PhotoGallery({ images, animationDelay = 0.2 }: PhotoGalleryProps
     ];
   };
 
-  // Detect if we're on mobile (you may want to use a hook for this)
-  const isMobile = typeof window !== 'undefined' && window.innerWidth < 640;
   const positions = getPhotoPositions(Math.min(images.length, 5), isMobile);
   const displayImages = images.slice(0, 5);
 
