@@ -1,83 +1,89 @@
--- Row Level Security Policies for History Research App
--- Run this in Supabase SQL Editor after creating tables and triggers
+-- Row Level Security Policies
+-- Run this in Supabase SQL Editor after creating tables.
+-- Safe to run again: it replaces every policy on the tables below.
+--
+-- Signed-in users can read and change only their own rows. Signed-out visitors
+-- have no table access. Server code that needs more uses the service role key,
+-- which bypasses these policies and must never reach the browser.
+
+-- Remove existing policies on these tables
+DO $$
+DECLARE
+  p record;
+BEGIN
+  FOR p IN
+    SELECT tablename, policyname FROM pg_policies
+    WHERE schemaname = 'public'
+    AND tablename IN (
+      'users',
+      'research_tasks',
+      'user_rate_limits'
+    )
+  LOOP
+    EXECUTE format('DROP POLICY %I ON public.%I', p.policyname, p.tablename);
+  END LOOP;
+END $$;
 
 -- Enable RLS on all tables
 ALTER TABLE public.users ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.research_tasks ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.user_rate_limits ENABLE ROW LEVEL SECURITY;
 
--- ============================================================================
--- USERS TABLE POLICIES
--- ============================================================================
+-- Signed-out visitors have no table access
+REVOKE ALL ON public.users FROM anon;
+REVOKE ALL ON public.research_tasks FROM anon;
+REVOKE ALL ON public.user_rate_limits FROM anon;
 
--- Users can view their own data
-CREATE POLICY "Users can view their own data" ON public.users
-  FOR SELECT USING (auth.uid() = id);
+-- Users
+CREATE POLICY "users_select_own" ON public.users
+  FOR SELECT TO authenticated
+  USING ((select auth.uid()) = id);
 
--- Users can update their own data
-CREATE POLICY "Users can update their own data" ON public.users
-  FOR UPDATE USING (auth.uid() = id);
+CREATE POLICY "users_insert_own" ON public.users
+  FOR INSERT TO authenticated
+  WITH CHECK ((select auth.uid()) = id);
 
--- Enable insert for authenticated users (handled by trigger)
-CREATE POLICY "Enable insert for authenticated users" ON public.users
-  FOR INSERT WITH CHECK (true);
+CREATE POLICY "users_update_own" ON public.users
+  FOR UPDATE TO authenticated
+  USING ((select auth.uid()) = id)
+  WITH CHECK ((select auth.uid()) = id);
 
--- Service role can manage all users (for triggers and admin operations)
-CREATE POLICY "Service role full access" ON public.users
-  FOR ALL USING (true);
+CREATE POLICY "users_delete_own" ON public.users
+  FOR DELETE TO authenticated
+  USING ((select auth.uid()) = id);
 
--- ============================================================================
--- RESEARCH TASKS POLICIES
--- ============================================================================
+-- Research tasks
+CREATE POLICY "research_tasks_select_own" ON public.research_tasks
+  FOR SELECT TO authenticated
+  USING ((select auth.uid()) = user_id);
 
--- Users can view their own research tasks
-CREATE POLICY "Users can view own research tasks" ON public.research_tasks
-  FOR SELECT USING (auth.uid() = user_id OR anonymous_id IS NOT NULL);
+CREATE POLICY "research_tasks_insert_own" ON public.research_tasks
+  FOR INSERT TO authenticated
+  WITH CHECK ((select auth.uid()) = user_id);
 
--- Users can insert their own research tasks
-CREATE POLICY "Users can insert own research tasks" ON public.research_tasks
-  FOR INSERT WITH CHECK (auth.uid() = user_id OR anonymous_id IS NOT NULL);
+CREATE POLICY "research_tasks_update_own" ON public.research_tasks
+  FOR UPDATE TO authenticated
+  USING ((select auth.uid()) = user_id)
+  WITH CHECK ((select auth.uid()) = user_id);
 
--- Users can update their own research tasks
-CREATE POLICY "Users can update own research tasks" ON public.research_tasks
-  FOR UPDATE USING (auth.uid() = user_id OR anonymous_id IS NOT NULL);
+CREATE POLICY "research_tasks_delete_own" ON public.research_tasks
+  FOR DELETE TO authenticated
+  USING ((select auth.uid()) = user_id);
 
--- Users can delete their own research tasks
-CREATE POLICY "Users can delete own research tasks" ON public.research_tasks
-  FOR DELETE USING (auth.uid() = user_id);
+-- User rate limits
+CREATE POLICY "user_rate_limits_select_own" ON public.user_rate_limits
+  FOR SELECT TO authenticated
+  USING ((select auth.uid()) = user_id);
 
--- Anonymous users can view their research tasks (by anonymous_id)
-CREATE POLICY "Anonymous users can view research tasks" ON public.research_tasks
-  FOR SELECT USING (anonymous_id IS NOT NULL);
+CREATE POLICY "user_rate_limits_insert_own" ON public.user_rate_limits
+  FOR INSERT TO authenticated
+  WITH CHECK ((select auth.uid()) = user_id);
 
--- Anonymous users can insert research tasks
-CREATE POLICY "Anonymous users can insert research tasks" ON public.research_tasks
-  FOR INSERT WITH CHECK (anonymous_id IS NOT NULL);
+CREATE POLICY "user_rate_limits_update_own" ON public.user_rate_limits
+  FOR UPDATE TO authenticated
+  USING ((select auth.uid()) = user_id)
+  WITH CHECK ((select auth.uid()) = user_id);
 
--- Anonymous users can update research tasks
-CREATE POLICY "Anonymous users can update research tasks" ON public.research_tasks
-  FOR UPDATE USING (anonymous_id IS NOT NULL);
-
--- Service role can manage all research tasks (for API operations)
-CREATE POLICY "Service role full access to research tasks" ON public.research_tasks
-  FOR ALL USING (true);
-
--- ============================================================================
--- USER RATE LIMITS POLICIES
--- ============================================================================
-
--- Users can view their own rate limits
-CREATE POLICY "Users can view their own rate limits" ON public.user_rate_limits
-  FOR SELECT USING (auth.uid() = user_id);
-
--- Users can update their own rate limits (for decrementing usage)
-CREATE POLICY "Users can update their own rate limits" ON public.user_rate_limits
-  FOR UPDATE USING (auth.uid() = user_id);
-
--- Enable rate limit creation (handled by application/triggers)
-CREATE POLICY "Enable rate limit creation" ON public.user_rate_limits
-  FOR INSERT WITH CHECK (true);
-
--- Service role can manage all rate limits (for API operations and resets)
-CREATE POLICY "Service role full access to rate limits" ON public.user_rate_limits
-  FOR ALL USING (true);
+CREATE POLICY "user_rate_limits_delete_own" ON public.user_rate_limits
+  FOR DELETE TO authenticated
+  USING ((select auth.uid()) = user_id);

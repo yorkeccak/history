@@ -4,6 +4,7 @@
  */
 
 import { createClient as createSupabaseClient } from "@/utils/supabase/server";
+import { createAdminClient } from "@/utils/supabase/admin";
 import { getLocalDb, DEV_USER_ID } from "./local-db/client";
 import { getDevUser, isSelfHostedMode } from "./local-db/local-auth";
 import { eq, desc, and } from "drizzle-orm";
@@ -668,7 +669,9 @@ export async function unshareResearchTask(taskId: string, userId: string) {
 }
 
 // Get a public research task by share token (no auth required)
-export async function getPublicResearchTask(shareToken: string) {
+export async function getPublicResearchTask(
+  shareToken: string
+): Promise<{ data: any; error: any }> {
   if (isSelfHostedMode()) {
     const db = getLocalDb();
     const [task] = await db.select()
@@ -677,10 +680,12 @@ export async function getPublicResearchTask(shareToken: string) {
     return { data: task || null, error: null };
   }
 
-  const supabase = await createSupabaseClient();
+  const supabase = createAdminClient();
   const { data, error } = await supabase
     .from("research_tasks")
-    .select('*')
+    .select(
+      "deepresearch_id, location_name, location_lat, location_lng, location_images, status"
+    )
     .eq("share_token", shareToken)
     .eq("is_public", true)
     .single();
