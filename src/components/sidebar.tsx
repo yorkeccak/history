@@ -2,11 +2,12 @@
 
 import { useState, useCallback, useEffect } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
-import { motion, AnimatePresence } from 'framer-motion';
+import dynamic from 'next/dynamic';
+import { AnimatePresence } from 'framer-motion';
+import * as m from 'framer-motion/m';
 import Image from 'next/image';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useAuthStore } from '@/lib/stores/use-auth-store';
-import { createClient } from '@/utils/supabase/client-wrapper';
 import {
   History,
   Settings,
@@ -22,11 +23,13 @@ import {
   Globe2,
 } from 'lucide-react';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
-import { ScrollArea } from '@/components/ui/scroll-area';
 import { Button } from '@/components/ui/button';
-import { SettingsModal } from '@/components/user/settings-modal';
-import { SubscriptionModal } from '@/components/user/subscription-modal';
-import { EnterpriseContactModal } from '@/components/enterprise/enterprise-contact-modal';
+import { useEverOpened } from '@/lib/use-ever-opened';
+
+// These open from a click, so they load on demand
+const SettingsModal = dynamic(() => import('@/components/user/settings-modal').then((mod) => mod.SettingsModal));
+const SubscriptionModal = dynamic(() => import('@/components/user/subscription-modal').then((mod) => mod.SubscriptionModal));
+const EnterpriseContactModal = dynamic(() => import('@/components/enterprise/enterprise-contact-modal').then((mod) => mod.EnterpriseContactModal));
 
 interface SidebarProps {
   currentSessionId?: string;
@@ -73,6 +76,9 @@ export function Sidebar({
   const [showProfileMenu, setShowProfileMenu] = useState(false);
   const [showEnterpriseModal, setShowEnterpriseModal] = useState(false);
   const [showMapStyles, setShowMapStyles] = useState(false);
+  const mountSettings = useEverOpened(showSettings);
+  const mountSubscription = useEverOpened(showSubscription);
+  const mountEnterprise = useEverOpened(showEnterpriseModal);
 
   // Fetch research tasks
   const { data: tasks = [], isLoading: loadingTasks } = useQuery({
@@ -84,6 +90,7 @@ export function Sidebar({
         return tasks;
       }
 
+      const { createClient } = await import('@/utils/supabase/client-wrapper');
       const supabase = createClient();
       const { data: { session } } = await supabase.auth.getSession();
 
@@ -176,7 +183,7 @@ export function Sidebar({
     <>
       {/* Chevron Toggle Button - Left Edge, Centered - Hidden on mobile */}
       {!isOpen && (
-        <motion.button
+        <m.button
           initial={{ opacity: 0, x: -20 }}
           animate={{ opacity: 1, x: 0 }}
           onClick={toggleSidebar}
@@ -196,14 +203,14 @@ export function Sidebar({
               d="M9 5l7 7-7 7"
             />
           </svg>
-        </motion.button>
+        </m.button>
       )}
 
       {/* macOS Dock-Style Navigation - Left Side - Hidden on mobile */}
       <AnimatePresence>
         {isOpen && (
-          <motion.div
-            initial={{ x: -100, opacity: 0 }}
+          <m.div
+            initial={false}
             animate={{ x: 0, opacity: 1 }}
             exit={{ x: -100, opacity: 0 }}
             transition={{
@@ -211,7 +218,7 @@ export function Sidebar({
               damping: 30,
               stiffness: 300
             }}
-            className="hidden sm:fixed left-6 top-1/2 -translate-y-1/2 z-40 bg-card/80 backdrop-blur-2xl border border-border rounded-[32px] shadow-2xl py-4 px-3 sm:block"
+            className="hidden sm:fixed left-6 top-1/2 -translate-y-1/2 z-40 bg-card/80 backdrop-blur-2xl border border-border rounded-[32px] shadow-2xl py-4 px-3 sm:block enter-from [--enter-x:-100px] [--enter-duration:0.5s]"
           >
             <div className="flex flex-col items-center gap-2">
               {/* Always Open Toggle */}
@@ -435,7 +442,7 @@ export function Sidebar({
                           className="fixed inset-0 z-40"
                           onClick={() => setShowProfileMenu(false)}
                         />
-                        <motion.div
+                        <m.div
                           initial={{ opacity: 0, x: -10, scale: 0.95 }}
                           animate={{ opacity: 1, x: 0, scale: 1 }}
                           exit={{ opacity: 0, x: -10, scale: 0.95 }}
@@ -467,7 +474,7 @@ export function Sidebar({
                           <LogOut className="h-4 w-4" />
                           <span className="font-medium">Sign out</span>
                         </button>
-                      </motion.div>
+                      </m.div>
                       </>
                     )}
                   </AnimatePresence>
@@ -504,7 +511,7 @@ export function Sidebar({
                 </>
               )}
             </div>
-          </motion.div>
+          </m.div>
         )}
       </AnimatePresence>
 
@@ -513,7 +520,7 @@ export function Sidebar({
         {showHistory && (user || isSelfHosted) && (
           <>
             {/* Backdrop */}
-            <motion.div
+            <m.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
@@ -522,7 +529,7 @@ export function Sidebar({
             />
 
             {/* Panel - Responsive positioning */}
-            <motion.div
+            <m.div
               initial={{ x: -280 }}
               animate={{ x: 0 }}
               exit={{ x: -280 }}
@@ -612,39 +619,45 @@ export function Sidebar({
                   </div>
                 )}
               </div>
-            </motion.div>
+            </m.div>
           </>
         )}
       </AnimatePresence>
 
       {/* Modals */}
-      <SettingsModal
-        open={showSettings}
-        onClose={() => setShowSettings(false)}
-      />
+      {mountSettings && (
+        <SettingsModal
+          open={showSettings}
+          onClose={() => setShowSettings(false)}
+        />
+      )}
 
-      <SubscriptionModal
-        open={showSubscription}
-        onClose={() => setShowSubscription(false)}
-      />
+      {mountSubscription && (
+        <SubscriptionModal
+          open={showSubscription}
+          onClose={() => setShowSubscription(false)}
+        />
+      )}
 
-      <EnterpriseContactModal
-        open={showEnterpriseModal}
-        onClose={() => setShowEnterpriseModal(false)}
-      />
+      {mountEnterprise && (
+        <EnterpriseContactModal
+          open={showEnterpriseModal}
+          onClose={() => setShowEnterpriseModal(false)}
+        />
+      )}
 
       {/* Map Styles Panel - Hidden on mobile */}
       <AnimatePresence>
         {showMapStyles && (
           <>
-            <motion.div
+            <m.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50"
               onClick={() => setShowMapStyles(false)}
             />
-            <motion.div
+            <m.div
               initial={{ x: -400, opacity: 0 }}
               animate={{ x: 0, opacity: 1 }}
               exit={{ x: -400, opacity: 0 }}
@@ -690,7 +703,7 @@ export function Sidebar({
                   </button>
                 ))}
               </div>
-            </motion.div>
+            </m.div>
           </>
         )}
       </AnimatePresence>

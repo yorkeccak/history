@@ -21,6 +21,7 @@ interface GlobeProps {
   initialZoom?: number;
   marker?: { lat: number; lng: number };
   disableInteraction?: boolean;
+  onReady?: () => void; // Must be a stable function
 }
 
 export interface GlobeRef {
@@ -69,7 +70,7 @@ if (typeof window !== 'undefined') {
   window.addEventListener('unhandledrejection', handleRejection);
 }
 
-export const Globe = forwardRef<GlobeRef, GlobeProps>(function Globe({ onLocationClick, theme = 'satellite-streets-v12', initialCenter, initialZoom, marker, disableInteraction = false }, ref) {
+export const Globe = forwardRef<GlobeRef, GlobeProps>(function Globe({ onLocationClick, theme = 'satellite-streets-v12', initialCenter, initialZoom, marker, disableInteraction = false, onReady }, ref) {
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<mapboxgl.Map | null>(null);
   const markerRef = useRef<mapboxgl.Marker | null>(null);
@@ -115,6 +116,7 @@ export const Globe = forwardRef<GlobeRef, GlobeProps>(function Globe({ onLocatio
         // Set fog for atmosphere effect
         map.setFog({});
         setIsLoading(false);
+        onReady?.();
 
         // Add marker if provided
         if (marker) {
@@ -328,7 +330,7 @@ export const Globe = forwardRef<GlobeRef, GlobeProps>(function Globe({ onLocatio
         mapRef.current = null;
       }
     };
-  }, [onLocationClick, theme]);
+  }, [onLocationClick, theme, onReady]);
 
   // Update map style when theme changes
   useEffect(() => {
