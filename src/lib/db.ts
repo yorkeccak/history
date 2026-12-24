@@ -503,40 +503,6 @@ export async function createResearchTask(task: {
   return { error };
 }
 
-export async function updateResearchTask(
-  taskId: string,
-  updates: {
-    status?: string;
-    completed_at?: Date | null;
-    location_images?: string;
-  }
-) {
-  if (isSelfHostedMode()) {
-    const db = getLocalDb();
-    const updateData: any = {
-      updatedAt: new Date(),
-    };
-    if (updates.status !== undefined) updateData.status = updates.status;
-    if (updates.completed_at !== undefined)
-      updateData.completedAt = updates.completed_at;
-    if (updates.location_images !== undefined)
-      updateData.locationImages = updates.location_images;
-
-    await db
-      .update(schema.researchTasks)
-      .set(updateData)
-      .where(eq(schema.researchTasks.id, taskId));
-    return { error: null };
-  }
-
-  const supabase = await createSupabaseClient();
-  const { error } = await supabase
-    .from("research_tasks")
-    .update({ ...updates, updated_at: new Date().toISOString() })
-    .eq("id", taskId);
-  return { error };
-}
-
 export async function updateResearchTaskByDeepResearchId(
   deepresearchId: string,
   updates: {
@@ -577,62 +543,91 @@ function createLocationSlug(locationName: string): string {
     .substring(0, 50); // Limit length
 }
 
-// Share a research task publicly
-export async function shareResearchTask(taskId: string, userId: string) {
+export interface OwnedResearchTask {
+  id: string;
+  locationName: string;
+  isPublic: boolean;
+  shareToken: string | null;
+}
+
+// Get one of the user's own research tasks by its DeepResearch id
+export async function getOwnedResearchTask(
+  deepresearchId: string,
+  userId: string
+): Promise<{ data: OwnedResearchTask | null; error: any }> {
   if (isSelfHostedMode()) {
     const db = getLocalDb();
-
-    // Get the task to access location_name
     const [task] = await db.select()
       .from(schema.researchTasks)
-      .where(eq(schema.researchTasks.id, taskId));
+      .where(eq(schema.researchTasks.deepresearchId, deepresearchId));
+    return {
+      data: task
+        ? {
+            id: task.id,
+            locationName: task.locationName,
+            isPublic: !!task.isPublic,
+            shareToken: task.shareToken,
+          }
+        : null,
+      error: null,
+    };
+  }
 
-    if (!task) {
-      return { data: null, error: new Error('Task not found') };
-    }
+  const supabase = await createSupabaseClient();
+  const { data, error } = await supabase
+    .from("research_tasks")
+    .select("id, location_name, is_public, share_token")
+    .eq("deepresearch_id", deepresearchId)
+    .eq("user_id", userId)
+    .maybeSingle();
 
-    const locationSlug = createLocationSlug(task.locationName);
-    const randomId = Math.random().toString(36).substring(2, 10); // 8 chars
-    const shareToken = `${locationSlug}-${randomId}`;
+  return {
+    data: data
+      ? {
+          id: data.id,
+          locationName: data.location_name,
+          isPublic: !!data.is_public,
+          shareToken: data.share_token,
+        }
+      : null,
+    error,
+  };
+}
 
+// Share a research task publicly. A task that already has a link keeps it.
+export async function shareResearchTask(
+  task: OwnedResearchTask,
+  userId: string,
+  images: string[]
+) {
+  const locationSlug = createLocationSlug(task.locationName);
+  const randomId = Math.random().toString(36).substring(2, 10); // 8 chars
+  const shareToken = task.shareToken || `${locationSlug}-${randomId}`;
+  const locationImages = images.length > 0 ? JSON.stringify(images) : undefined;
+
+  if (isSelfHostedMode()) {
+    const db = getLocalDb();
     await db.update(schema.researchTasks)
       .set({
         isPublic: true,
         shareToken: shareToken,
         sharedAt: new Date(),
+        ...(locationImages && { locationImages }),
       })
-      .where(eq(schema.researchTasks.id, taskId));
+      .where(eq(schema.researchTasks.id, task.id));
     return { data: { share_token: shareToken }, error: null };
   }
 
   const supabase = await createSupabaseClient();
-
-  // Get the task to access location_name
-  const { data: task } = await supabase
-    .from("research_tasks")
-    .select('location_name')
-    .eq("id", taskId)
-    .eq("user_id", userId)
-    .single();
-
-  if (!task) {
-    return { data: null, error: new Error('Task not found or unauthorized') };
-  }
-
-  // Create slug from location name + random ID
-  const locationSlug = createLocationSlug(task.location_name);
-  const randomId = Math.random().toString(36).substring(2, 10); // 8 chars
-  const shareToken = `${locationSlug}-${randomId}`;
-
-  // Update the task to be public with the share token
   const { data, error } = await supabase
     .from("research_tasks")
     .update({
       is_public: true,
       share_token: shareToken,
       shared_at: new Date().toISOString(),
+      ...(locationImages && { location_images: locationImages }),
     })
-    .eq("id", taskId)
+    .eq("id", task.id)
     .eq("user_id", userId) // Ensure user owns this task
     .select('share_token')
     .single();
@@ -663,7 +658,9 @@ export async function unshareResearchTask(taskId: string, userId: string) {
       shared_at: null,
     })
     .eq("id", taskId)
-    .eq("user_id", userId);
+    .eq("user_id", userId)
+    .select("id")
+    .single();
 
   return { error };
 }
@@ -676,7 +673,12 @@ export async function getPublicResearchTask(
     const db = getLocalDb();
     const [task] = await db.select()
       .from(schema.researchTasks)
-      .where(eq(schema.researchTasks.shareToken, shareToken));
+      .where(
+        and(
+          eq(schema.researchTasks.shareToken, shareToken),
+          eq(schema.researchTasks.isPublic, true)
+        )
+      );
     return { data: task || null, error: null };
   }
 
