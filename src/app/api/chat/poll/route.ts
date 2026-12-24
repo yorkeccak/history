@@ -82,17 +82,18 @@ export async function GET(req: Request) {
     // Update database status based on DeepResearch API status
     if (!isSelfHosted) {
       try {
-        if (statusData.status === 'running') {
-          await db.updateResearchTaskByDeepResearchId(taskId, {
+        const { data: { user } } = await db.getUser();
+        if (user && statusData.status === 'running') {
+          await db.updateResearchTaskByDeepResearchId(taskId, user.id, {
             status: 'running',
           });
-        } else if (statusData.status === 'completed') {
-          await db.updateResearchTaskByDeepResearchId(taskId, {
+        } else if (user && statusData.status === 'completed') {
+          await db.updateResearchTaskByDeepResearchId(taskId, user.id, {
             status: 'completed',
             completed_at: new Date(),
           });
-        } else if (statusData.status === 'failed') {
-          await db.updateResearchTaskByDeepResearchId(taskId, {
+        } else if (user && statusData.status === 'failed') {
+          await db.updateResearchTaskByDeepResearchId(taskId, user.id, {
             status: 'failed',
             completed_at: new Date(),
           });
