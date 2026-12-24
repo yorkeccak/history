@@ -2,9 +2,10 @@
 -- Run this in Supabase SQL Editor after creating tables.
 -- Safe to run again: it replaces every policy on the tables below.
 --
--- Signed-in users can read and change only their own rows. Signed-out visitors
--- have no table access. Server code that needs more uses the service role key,
--- which bypasses these policies and must never reach the browser.
+-- Signed-in users can read and change only their own rows, except in users and
+-- user_rate_limits, which they can only read. Signed-out visitors have no table
+-- access. Server code that needs more uses the service role key, which bypasses
+-- these policies and must never reach the browser.
 
 -- Remove existing policies on these tables
 DO $$
@@ -34,22 +35,13 @@ REVOKE ALL ON public.users FROM anon;
 REVOKE ALL ON public.research_tasks FROM anon;
 REVOKE ALL ON public.user_rate_limits FROM anon;
 
+-- Only the server writes to these tables
+REVOKE INSERT, UPDATE, DELETE ON public.users FROM authenticated;
+REVOKE INSERT, UPDATE, DELETE ON public.user_rate_limits FROM authenticated;
+
 -- Users
 CREATE POLICY "users_select_own" ON public.users
   FOR SELECT TO authenticated
-  USING ((select auth.uid()) = id);
-
-CREATE POLICY "users_insert_own" ON public.users
-  FOR INSERT TO authenticated
-  WITH CHECK ((select auth.uid()) = id);
-
-CREATE POLICY "users_update_own" ON public.users
-  FOR UPDATE TO authenticated
-  USING ((select auth.uid()) = id)
-  WITH CHECK ((select auth.uid()) = id);
-
-CREATE POLICY "users_delete_own" ON public.users
-  FOR DELETE TO authenticated
   USING ((select auth.uid()) = id);
 
 -- Research tasks
@@ -73,17 +65,4 @@ CREATE POLICY "research_tasks_delete_own" ON public.research_tasks
 -- User rate limits
 CREATE POLICY "user_rate_limits_select_own" ON public.user_rate_limits
   FOR SELECT TO authenticated
-  USING ((select auth.uid()) = user_id);
-
-CREATE POLICY "user_rate_limits_insert_own" ON public.user_rate_limits
-  FOR INSERT TO authenticated
-  WITH CHECK ((select auth.uid()) = user_id);
-
-CREATE POLICY "user_rate_limits_update_own" ON public.user_rate_limits
-  FOR UPDATE TO authenticated
-  USING ((select auth.uid()) = user_id)
-  WITH CHECK ((select auth.uid()) = user_id);
-
-CREATE POLICY "user_rate_limits_delete_own" ON public.user_rate_limits
-  FOR DELETE TO authenticated
   USING ((select auth.uid()) = user_id);

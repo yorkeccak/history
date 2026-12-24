@@ -31,6 +31,7 @@ This keeps `auth.users` and `public.users` in sync automatically.
 ### 3. policies.sql
 Enables Row Level Security (RLS) on all tables with policies for:
 - Signed-in users can only read and change their own rows
+- Rows in `users` and `user_rate_limits` are read-only for signed-in users; only the server (service role key) writes them
 - Signed-out visitors have no table access
 
 Share pages are loaded on the server with the service role key, by exact share token.

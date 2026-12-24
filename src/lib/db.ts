@@ -63,53 +63,6 @@ export async function getUserProfile(userId: string) {
 }
 
 // ============================================================================
-// RATE LIMIT FUNCTIONS
-// ============================================================================
-
-export async function getUserRateLimit(userId: string) {
-  if (isSelfHostedMode()) {
-    const db = getLocalDb();
-    const rateLimit = await db.query.userRateLimits.findFirst({
-      where: eq(schema.userRateLimits.userId, userId),
-    });
-    return { data: rateLimit || null, error: null };
-  }
-
-  const supabase = await createSupabaseClient();
-  const { data, error } = await supabase
-    .from("user_rate_limits")
-    .select("*")
-    .eq("user_id", userId)
-    .single();
-  return { data, error };
-}
-
-export async function updateUserRateLimit(
-  userId: string,
-  updates: { usage_count?: number; reset_date?: string; last_request_at?: Date }
-) {
-  if (isSelfHostedMode()) {
-    const db = getLocalDb();
-    await db
-      .update(schema.userRateLimits)
-      .set({
-        usageCount: updates.usage_count,
-        resetDate: updates.reset_date,
-        lastRequestAt: updates.last_request_at,
-      })
-      .where(eq(schema.userRateLimits.userId, userId));
-    return { error: null };
-  }
-
-  const supabase = await createSupabaseClient();
-  const { error } = await supabase
-    .from("user_rate_limits")
-    .update(updates)
-    .eq("user_id", userId);
-  return { error };
-}
-
-// ============================================================================
 // CHAT SESSION FUNCTIONS
 // ============================================================================
 
