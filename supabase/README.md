@@ -30,9 +30,10 @@ This keeps `auth.users` and `public.users` in sync automatically.
 
 ### 3. policies.sql
 Enables Row Level Security (RLS) on all tables with policies for:
-- Users can only view/edit their own data
-- Anonymous users can access research tasks via `anonymous_id`
-- Service role has full access for API operations
+- Signed-in users can only read and change their own rows
+- Signed-out visitors have no table access
+
+Share pages are loaded on the server with the service role key, by exact share token.
 
 ## Important Notes
 
@@ -43,9 +44,3 @@ The application uses the **Service Role** key for:
 - Fetching research task history for authenticated users
 
 Make sure your `SUPABASE_SERVICE_ROLE_KEY` is set in your environment variables.
-
-### Anonymous Users
-Anonymous (non-authenticated) users can:
-- Create research tasks (stored with `anonymous_id`)
-- View their own research tasks (matched by `anonymous_id`)
-- Subject to rate limits (5 queries per day)
