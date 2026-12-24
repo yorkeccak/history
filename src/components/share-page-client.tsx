@@ -1,35 +1,22 @@
 'use client';
 
 import { HistoryResearchInterface } from '@/components/history-research-interface';
+import type { SharedReport } from '@/lib/fetch-research';
 
 interface SharePageClientProps {
-  task: {
-    locationName?: string;
-    location_name?: string;
-    locationLat?: number;
-    location_lat?: number;
-    locationLng?: number;
-    location_lng?: number;
-    deepresearchId?: string;
-    deepresearch_id?: string;
-    locationImages?: string[];
-    location_images?: string[];
-    status?: string;
-  };
+  location: { name: string; lat: number; lng: number };
+  images: string[];
+  report: SharedReport;
 }
 
-export function SharePageClient({ task }: SharePageClientProps) {
+export function SharePageClient({ location, images, report }: SharePageClientProps) {
   return (
     <div className="h-screen w-full bg-background">
       <HistoryResearchInterface
-        location={{
-          name: task.locationName || task.location_name || 'Unknown Location',
-          lat: task.locationLat || task.location_lat || 0,
-          lng: task.locationLng || task.location_lng || 0,
-        }}
+        location={location}
         onClose={() => window.location.href = '/'}
-        initialTaskId={task.deepresearchId || task.deepresearch_id}
-        initialImages={task.locationImages || task.location_images || []}
+        initialImages={images}
+        sharedReport={report}
       />
     </div>
   );
