@@ -505,6 +505,7 @@ export async function createResearchTask(task: {
 
 export async function updateResearchTaskByDeepResearchId(
   deepresearchId: string,
+  userId: string,
   updates: {
     status?: string;
     completed_at?: Date | null;
@@ -530,7 +531,8 @@ export async function updateResearchTaskByDeepResearchId(
   const { error } = await supabase
     .from("research_tasks")
     .update({ ...updates, updated_at: new Date().toISOString() })
-    .eq("deepresearch_id", deepresearchId);
+    .eq("deepresearch_id", deepresearchId)
+    .eq("user_id", userId);
   return { error };
 }
 
