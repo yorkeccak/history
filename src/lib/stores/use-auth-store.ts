@@ -1,10 +1,10 @@
 'use client';
 
-import { User, Session, AuthChangeEvent } from '@supabase/supabase-js';
+import type { User, Session, AuthChangeEvent } from '@supabase/supabase-js';
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
-import { createClient } from '@/utils/supabase/client-wrapper';
 import { track } from '@vercel/analytics';
+import { onIdle } from '@/lib/on-idle';
 import {
   buildAuthorizationUrl,
   getRedirectUri,
@@ -17,6 +17,21 @@ import {
 
 // Token storage keys
 const VALYU_TOKEN_KEY = 'valyu_oauth_tokens';
+
+// The auth SDK is a large part of the first load, so it has its own chunk
+async function getSupabase() {
+  const { createClient } = await import('@/utils/supabase/client-wrapper');
+  return createClient();
+}
+
+// True when the auth SDK has something to read right away: a session cookie or auth params in the URL
+function mayHaveSession() {
+  return (
+    process.env.NEXT_PUBLIC_APP_MODE === 'self-hosted' ||
+    /(^|;\s*)sb-[^=]*-auth-token/.test(document.cookie) ||
+    /[?#&](code|access_token)=/.test(window.location.href)
+  );
+}
 
 interface AuthState {
   // Supabase user/session (for local database)
@@ -137,7 +152,7 @@ export const useAuthStore = create<AuthStore>()(
           // Sign in to local Supabase using the magic link token
           // Support both tokenHash and token_hash formats
           const tokenHash = sessionData.tokenHash || sessionData.token_hash;
-          const supabase = createClient();
+          const supabase = await getSupabase();
 
           if (tokenHash) {
             // Verify the OTP/magic link token
@@ -254,9 +269,8 @@ export const useAuthStore = create<AuthStore>()(
        * Sign out from both local Supabase and clear Valyu tokens
        */
       signOut: async () => {
-        const supabase = createClient();
-
         try {
+          const supabase = await getSupabase();
           const result = await supabase.auth.signOut();
 
           // Clear Valyu tokens
@@ -284,8 +298,6 @@ export const useAuthStore = create<AuthStore>()(
         // Mark as initializing to prevent multiple calls
         set({ initialized: true });
 
-        const supabase = createClient();
-
         // Load Valyu tokens from localStorage
         const valyuTokens = loadValyuTokens();
         if (valyuTokens) {
@@ -296,75 +308,94 @@ export const useAuthStore = create<AuthStore>()(
           });
         }
 
-        // Failsafe: if nothing happens in 3 seconds, stop loading
-        const timeoutId = setTimeout(() => {
-          set({ loading: false });
-        }, 3000);
+        const connect = async () => {
+          // Failsafe: if nothing happens in 3 seconds, stop loading
+          const timeoutId = setTimeout(() => {
+            set({ loading: false });
+          }, 3000);
 
-        // Get initial session
-        supabase.auth.getSession().then(({ data: { session } }: { data: { session: Session | null } }) => {
-          clearTimeout(timeoutId);
-          set({
-            user: session?.user ?? null,
-            loading: false
-          });
-        }).catch((error: unknown) => {
-          clearTimeout(timeoutId);
-          set({
-            user: null,
-            loading: false
-          });
-        });
+          let supabase: Awaited<ReturnType<typeof getSupabase>>;
+          try {
+            supabase = await getSupabase();
+          } catch {
+            clearTimeout(timeoutId);
+            set({ user: null, loading: false });
+            return;
+          }
 
-        // Listen for auth changes
-        const { data: { subscription } } = supabase.auth.onAuthStateChange(
-          async (event: AuthChangeEvent, session: Session | null) => {
-
+          // Get initial session
+          supabase.auth.getSession().then(({ data: { session } }: { data: { session: Session | null } }) => {
+            clearTimeout(timeoutId);
             set({
               user: session?.user ?? null,
               loading: false
             });
+          }).catch((error: unknown) => {
+            clearTimeout(timeoutId);
+            set({
+              user: null,
+              loading: false
+            });
+          });
 
-            // Handle sign out event
-            if (event === 'SIGNED_OUT') {
-              // Clear Valyu tokens on sign out
-              clearValyuTokens();
+          // Listen for auth changes
+          const { data: { subscription } } = supabase.auth.onAuthStateChange(
+            async (event: AuthChangeEvent, session: Session | null) => {
+
               set({
-                valyuAccessToken: null,
-                valyuRefreshToken: null,
-                valyuTokenExpiresAt: null,
-                hasApiKey: false,
-                creditsAvailable: false,
+                user: session?.user ?? null,
+                loading: false
               });
 
-              // Notify components of sign out
-              if (typeof window !== 'undefined') {
-                setTimeout(() => {
-                  const event = new CustomEvent('auth:signout');
-                  window.dispatchEvent(event);
-                }, 100);
-              }
-            }
-
-            // Track sign in (for non-Valyu methods that might still work)
-            if (event === 'SIGNED_IN' && session?.user) {
-              const provider = session.user.app_metadata.provider;
-
-              // Only track if not Valyu (Valyu tracking is done in completeValyuAuth)
-              if (provider !== 'valyu') {
-                track('Sign In Success', {
-                  method: provider || 'email'
+              // Handle sign out event
+              if (event === 'SIGNED_OUT') {
+                // Clear Valyu tokens on sign out
+                clearValyuTokens();
+                set({
+                  valyuAccessToken: null,
+                  valyuRefreshToken: null,
+                  valyuTokenExpiresAt: null,
+                  hasApiKey: false,
+                  creditsAvailable: false,
                 });
+
+                // Notify components of sign out
+                if (typeof window !== 'undefined') {
+                  setTimeout(() => {
+                    const event = new CustomEvent('auth:signout');
+                    window.dispatchEvent(event);
+                  }, 100);
+                }
+              }
+
+              // Track sign in (for non-Valyu methods that might still work)
+              if (event === 'SIGNED_IN' && session?.user) {
+                const provider = session.user.app_metadata.provider;
+
+                // Only track if not Valyu (Valyu tracking is done in completeValyuAuth)
+                if (provider !== 'valyu') {
+                  track('Sign In Success', {
+                    method: provider || 'email'
+                  });
+                }
               }
             }
-          }
-        );
+          );
 
-        // Clean up subscription on unmount would be handled by the component
-        if (typeof window !== 'undefined') {
-          window.addEventListener('beforeunload', () => {
-            subscription?.unsubscribe();
-          });
+          // Clean up subscription on unmount would be handled by the component
+          if (typeof window !== 'undefined') {
+            window.addEventListener('beforeunload', () => {
+              subscription?.unsubscribe();
+            });
+          }
+        };
+
+        if (mayHaveSession()) {
+          void connect();
+        } else {
+          // Signed out: nothing to wait for. Still connect later to follow sign-ins from other tabs.
+          set({ user: null, loading: false });
+          onIdle(() => void connect());
         }
       }
     }),
