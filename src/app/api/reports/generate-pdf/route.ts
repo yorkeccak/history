@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
-import puppeteer from 'puppeteer';
+import puppeteer, { type Browser } from 'puppeteer';
 import { remark } from 'remark';
 import html from 'remark-html';
 import { isSelfHostedMode } from '@/lib/local-db/local-auth';
+import { setReportContent } from '@/lib/pdf-page';
 
 const VALYU_APP_URL = process.env.VALYU_APP_URL || 'https://platform.valyu.ai';
 const VALYU_OAUTH_PROXY_URL = `${VALYU_APP_URL}/api/oauth/proxy`;
@@ -24,8 +25,28 @@ if (isProduction) {
 }
 
 async function markdownToHtml(markdown: string): Promise<string> {
-  const result = await remark().use(html).process(markdown);
+  // Raw HTML in the report is dropped and unsafe link targets are removed
+  const result = await remark().use(html, { sanitize: true }).process(markdown);
   return result.toString();
+}
+
+function escapeHtml(value: unknown): string {
+  return String(value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function sourceToHtml(source: { title?: unknown; url?: unknown }): string {
+  const title = escapeHtml(source.title || source.url || 'Unnamed source');
+  if (!source.url) return title;
+
+  const url = escapeHtml(source.url);
+  return /^https?:\/\//i.test(String(source.url))
+    ? `${title} - <a href="${url}">${url}</a>`
+    : `${title} - ${url}`;
 }
 
 function generatePdfStyles(): string {
@@ -193,6 +214,7 @@ function generatePdfStyles(): string {
 }
 
 export async function POST(request: NextRequest) {
+  let browser: Browser | undefined;
   try {
     const body = await request.json();
     const { taskId, locationName, valyuAccessToken } = body;
@@ -276,8 +298,7 @@ export async function POST(request: NextRequest) {
             .map(
               (source: any) => `
             <div class="source-item">
-              ${source.title || source.url || 'Unnamed source'}
-              ${source.url ? ` - <a href="${source.url}">${source.url}</a>` : ''}
+              ${sourceToHtml(source)}
             </div>
           `
             )
@@ -293,12 +314,13 @@ export async function POST(request: NextRequest) {
       day: 'numeric',
     });
 
+    const safeLocationName = escapeHtml(locationName);
     const htmlContent = `
       <!DOCTYPE html>
       <html>
         <head>
           <meta charset="utf-8">
-          <title>Historical Research: ${locationName}</title>
+          <title>Historical Research: ${safeLocationName}</title>
           ${generatePdfStyles()}
         </head>
         <body>
@@ -308,7 +330,7 @@ export async function POST(request: NextRequest) {
           </div>
 
           <div class="metadata">
-            <div><strong>Location:</strong> ${locationName}</div>
+            <div><strong>Location:</strong> ${safeLocationName}</div>
             <div><strong>Generated:</strong> ${currentDate}</div>
           </div>
 
@@ -327,7 +349,6 @@ export async function POST(request: NextRequest) {
     `;
 
     // Launch Puppeteer and generate PDF
-    let browser;
     if (isProduction && chromium) {
       // Use @sparticuz/chromium for Vercel serverless
       browser = await puppeteer.launch({
@@ -345,7 +366,7 @@ export async function POST(request: NextRequest) {
     }
 
     const page = await browser.newPage();
-    await page.setContent(htmlContent, { waitUntil: 'networkidle0' });
+    await setReportContent(page, htmlContent);
 
     const pdfBuffer = await page.pdf({
       format: 'A4',
@@ -357,8 +378,6 @@ export async function POST(request: NextRequest) {
         left: '20mm',
       },
     });
-
-    await browser.close();
 
     // Generate filename
     const sanitizedLocationName = locationName
@@ -380,5 +399,7 @@ export async function POST(request: NextRequest) {
       { error: 'Failed to generate PDF' },
       { status: 500 }
     );
+  } finally {
+    await browser?.close();
   }
 }
