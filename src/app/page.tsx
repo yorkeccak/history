@@ -1,7 +1,9 @@
 'use client';
 
 import { useState, useEffect, useCallback, Suspense, useRef } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { AnimatePresence, LazyMotion } from 'framer-motion';
+import * as m from 'framer-motion/m';
+import { preconnect } from 'react-dom';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { track } from '@vercel/analytics';
 import { CheckCircle, AlertCircle, Sparkles, Shuffle } from 'lucide-react';
@@ -9,13 +11,11 @@ import { useQueryClient } from '@tanstack/react-query';
 import Image from 'next/image';
 import dynamic from 'next/dynamic';
 import { Globe, GlobeTheme } from '@/components/globe';
-import { AuthModal } from '@/components/auth/auth-modal';
 import { useAuthStore } from '@/lib/stores/use-auth-store';
 import { Sidebar } from '@/components/sidebar';
 import BottomBar from '@/components/bottom-bar';
-import { ResearchConfirmationDialog } from '@/components/research-confirmation-dialog';
-import { SettingsModal } from '@/components/user/settings-modal';
-import { SubscriptionModal } from '@/components/user/subscription-modal';
+import { useEverOpened } from '@/lib/use-ever-opened';
+import { onIdle } from '@/lib/on-idle';
 
 // The research overlay (markdown rendering, galleries, mini globe) only opens after a location is picked,
 // so keep it out of the initial bundle.
@@ -24,11 +24,41 @@ const HistoryResearchInterface = dynamic(
   { loading: () => <div className="fixed inset-0 bg-background/70 backdrop-blur-md z-50" /> }
 );
 
-function HomeContent() {
+// Dialogs open from a click, so they load on demand. The ones a signed-out visitor
+// or a globe click can open are fetched once the globe is ready.
+const loadAuthModal = () => import('@/components/auth/auth-modal').then((mod) => mod.AuthModal);
+const loadConfirmationDialog = () =>
+  import('@/components/research-confirmation-dialog').then((mod) => mod.ResearchConfirmationDialog);
+const AuthModal = dynamic(loadAuthModal);
+const ResearchConfirmationDialog = dynamic(loadConfirmationDialog);
+const SettingsModal = dynamic(() => import('@/components/user/settings-modal').then((mod) => mod.SettingsModal));
+const SubscriptionModal = dynamic(() => import('@/components/user/subscription-modal').then((mod) => mod.SubscriptionModal));
+
+const loadMotionFeatures = () => import('@/lib/motion-features').then((mod) => mod.default);
+
+function preloadDialogs() {
+  onIdle(() => {
+    loadAuthModal().catch(() => {});
+    loadConfirmationDialog().catch(() => {});
+  });
+}
+
+const EMPTY_PARAMS = new URLSearchParams();
+
+// useSearchParams opts its nearest Suspense boundary out of prerendering, so it lives in this
+// empty component and the page itself stays in the static HTML.
+function SearchParamsListener({ onChange }: { onChange: (params: URLSearchParams) => void }) {
+  const searchParams = useSearchParams();
+  useEffect(() => {
+    onChange(new URLSearchParams(searchParams.toString()));
+  }, [searchParams, onChange]);
+  return null;
+}
+
+function HomeContent({ searchParams }: { searchParams: URLSearchParams }) {
   const { user, valyuAccessToken, loading } = useAuthStore();
   const queryClient = useQueryClient();
   const router = useRouter();
-  const searchParams = useSearchParams();
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [pendingLocation, setPendingLocation] = useState<{ name: string; lat: number; lng: number; taskId?: string } | null>(null);
   const [notification, setNotification] = useState<{ type: 'success' | 'error' | 'info'; message: string } | null>(null);
@@ -42,6 +72,10 @@ function HomeContent() {
   const [showMobileSettings, setShowMobileSettings] = useState(false);
   const [showMobileSubscription, setShowMobileSubscription] = useState(false);
   const [showMobileHistory, setShowMobileHistory] = useState(false);
+
+  const mountAuthModal = useEverOpened(showAuthModal);
+  const mountMobileSettings = useEverOpened(showMobileSettings);
+  const mountMobileSubscription = useEverOpened(showMobileSubscription);
 
   // Check if user is signed in with Valyu
   const isSignedIn = !!user && !!valyuAccessToken;
@@ -214,28 +248,19 @@ function HomeContent() {
         {/* Header - Clean Layout */}
         <header className="absolute top-0 left-0 right-0 z-20 pointer-events-none">
           {/* Title Section - Centered */}
-          <motion.div
-            initial={{ opacity: 0, y: -20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
-            className="flex justify-center pt-6 sm:pt-8 md:pt-12 pb-3 sm:pb-4 pointer-events-auto px-4"
+          <div
+            className="enter-from [--enter-opacity:1] [--enter-y:-20px] flex justify-center pt-6 sm:pt-8 md:pt-12 pb-3 sm:pb-4 pointer-events-auto px-4"
           >
             <div className="text-center">
-              <motion.div
-                initial={{ opacity: 0, scale: 0.9 }}
-                animate={{ opacity: 1, scale: 1 }}
-                transition={{ duration: 0.8, delay: 0.2, ease: [0.22, 1, 0.36, 1] }}
-                className="relative inline-block group cursor-pointer"
+              <div
+                className="enter-from [--enter-opacity:1] [--enter-scale:0.9] [--enter-duration:0.8s] [--enter-delay:0.2s] relative inline-block group cursor-pointer"
               >
                 <h1 className="text-4xl sm:text-5xl md:text-6xl lg:text-7xl font-light tracking-tight mb-3 sm:mb-4 relative inline-block transition-transform duration-300 ease-out group-hover:-rotate-[5deg]">
                   <span className="font-serif italic bg-gradient-to-br from-primary-foreground via-primary-foreground/95 to-primary-foreground/90 bg-clip-text text-transparent drop-shadow-lg">
                     History
                   </span>
-                  <motion.div
-                    className="absolute -bottom-1 left-1/2 -translate-x-1/2 h-[2px] bg-gradient-to-r from-transparent via-primary-foreground/60 to-transparent"
-                    initial={{ width: 0 }}
-                    animate={{ width: "100%" }}
-                    transition={{ duration: 1, delay: 0.6 }}
+                  <span
+                    className="enter-from [--enter-opacity:1] [--enter-scale-x:0] [--enter-duration:1s] [--enter-delay:0.6s] block w-full absolute -bottom-1 left-1/2 -translate-x-1/2 h-[2px] bg-gradient-to-r from-transparent via-primary-foreground/60 to-transparent"
                   />
                 </h1>
 
@@ -248,44 +273,35 @@ function HomeContent() {
                     width={140}
                     height={140}
                     className="h-8 md:h-10 w-auto opacity-90 drop-shadow-md invert brightness-0 contrast-200"
-                    priority
                   />
                 </div>
-              </motion.div>
-              <motion.p
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                transition={{ duration: 0.6, delay: 0.4 }}
+              </div>
+              <p
                 className="text-sm sm:text-base text-primary-foreground/90 font-light tracking-wide drop-shadow-md px-4"
               >
                 Discover the stories behind every place on Earth
-              </motion.p>
+              </p>
             </div>
-          </motion.div>
+          </div>
 
           {/* I'm Feeling Lucky - Top Right */}
-          <motion.div
-            initial={{ opacity: 0, x: 20 }}
-            animate={{ opacity: 1, x: 0 }}
-            transition={{ duration: 0.6, delay: 0.3 }}
-            className="absolute top-4 sm:top-6 md:top-8 right-4 sm:right-6 md:right-8 pointer-events-auto"
+          <div
+            className="enter-from [--enter-x:20px] [--enter-delay:0.3s] absolute top-4 sm:top-6 md:top-8 right-4 sm:right-6 md:right-8 pointer-events-auto"
           >
-            <motion.button
-              whileHover={{ scale: 1.05, y: -2 }}
-              whileTap={{ scale: 0.95 }}
+            <button
               onClick={handleFeelingLucky}
-              className="group relative px-3 sm:px-4 md:px-6 py-2 sm:py-2.5 md:py-3 text-xs sm:text-sm font-semibold bg-card/90 backdrop-blur-xl text-card-foreground border border-border rounded-full transition-all shadow-xl hover:shadow-2xl hover:bg-card hover:border-border/80 flex items-center gap-1.5 sm:gap-2 md:gap-2.5 min-h-11"
+              className="group relative px-3 sm:px-4 md:px-6 py-2 sm:py-2.5 md:py-3 text-xs sm:text-sm font-semibold bg-card/90 backdrop-blur-xl text-card-foreground border border-border rounded-full transition-all hover:scale-105 hover:-translate-y-0.5 active:scale-95 shadow-xl hover:shadow-2xl hover:bg-card hover:border-border/80 flex items-center gap-1.5 sm:gap-2 md:gap-2.5 min-h-11"
             >
               <Shuffle className="h-3.5 w-3.5 sm:h-4 sm:w-4 group-hover:rotate-180 transition-transform duration-500" />
               <span className="hidden sm:inline">Random Location</span>
               <span className="sm:hidden">Random</span>
-            </motion.button>
-          </motion.div>
+            </button>
+          </div>
         </header>
 
         {/* Globe container */}
         <div className="flex-1 overflow-hidden relative">
-          <Globe ref={globeRef} onLocationClick={handleLocationClick} theme={globeTheme} />
+          <Globe ref={globeRef} onLocationClick={handleLocationClick} theme={globeTheme} onReady={preloadDialogs} />
         </div>
 
         {/* Bottom bar */}
@@ -300,7 +316,7 @@ function HomeContent() {
       {/* Research interface overlay */}
       <AnimatePresence>
         {selectedLocation && (
-          <motion.div
+          <m.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
@@ -318,7 +334,7 @@ function HomeContent() {
               customInstructions={customInstructions}
               excludedSources={excludedSources}
             />
-          </motion.div>
+          </m.div>
         )}
       </AnimatePresence>
 
@@ -335,30 +351,36 @@ function HomeContent() {
         />
       )}
 
-      <AuthModal
-        open={showAuthModal}
-        onClose={() => setShowAuthModal(false)}
-        onSignUpSuccess={(message) => {
-          // Don't close modal - let user see success message and click "Got it"
-          // Just show notification as well
-          setNotification({ type: 'success', message });
-        }}
-      />
+      {mountAuthModal && (
+        <AuthModal
+          open={showAuthModal}
+          onClose={() => setShowAuthModal(false)}
+          onSignUpSuccess={(message) => {
+            // Don't close modal - let user see success message and click "Got it"
+            // Just show notification as well
+            setNotification({ type: 'success', message });
+          }}
+        />
+      )}
 
-      <SettingsModal
-        open={showMobileSettings}
-        onClose={() => setShowMobileSettings(false)}
-      />
+      {mountMobileSettings && (
+        <SettingsModal
+          open={showMobileSettings}
+          onClose={() => setShowMobileSettings(false)}
+        />
+      )}
 
-      <SubscriptionModal
-        open={showMobileSubscription}
-        onClose={() => setShowMobileSubscription(false)}
-      />
+      {mountMobileSubscription && (
+        <SubscriptionModal
+          open={showMobileSubscription}
+          onClose={() => setShowMobileSubscription(false)}
+        />
+      )}
 
       {/* Notifications */}
       <AnimatePresence>
         {notification && (
-          <motion.div
+          <m.div
             initial={{ opacity: 0, y: -50 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -50 }}
@@ -382,7 +404,7 @@ function HomeContent() {
               )}
               <p className="text-sm font-medium">{notification.message}</p>
             </div>
-          </motion.div>
+          </m.div>
         )}
       </AnimatePresence>
     </div>
@@ -390,9 +412,17 @@ function HomeContent() {
 }
 
 export default function Home() {
+  const [searchParams, setSearchParams] = useState(EMPTY_PARAMS);
+
+  // Mapbox fetches its style and tiles from here as soon as it starts
+  preconnect('https://api.mapbox.com', { crossOrigin: 'anonymous' });
+
   return (
-    <Suspense fallback={<div className="flex h-screen w-full items-center justify-center">Loading...</div>}>
-      <HomeContent />
-    </Suspense>
+    <LazyMotion features={loadMotionFeatures}>
+      <Suspense fallback={null}>
+        <SearchParamsListener onChange={setSearchParams} />
+      </Suspense>
+      <HomeContent searchParams={searchParams} />
+    </LazyMotion>
   );
 }

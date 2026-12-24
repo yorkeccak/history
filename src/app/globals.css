@@ -228,3 +228,16 @@
   word-break: break-all;
 }
 
+
+/* Entrance animation that runs without waiting for JavaScript.
+   Set the --enter-* properties on the element to change the start state. */
+@keyframes enter-from {
+  from {
+    opacity: var(--enter-opacity, 0);
+    transform: translate(var(--enter-x, 0), var(--enter-y, 0)) scale(var(--enter-scale, 1)) scaleX(var(--enter-scale-x, 1));
+  }
+}
+
+.enter-from {
+  animation: enter-from var(--enter-duration, 0.6s) cubic-bezier(0.22, 1, 0.36, 1) var(--enter-delay, 0s) backwards;
+}

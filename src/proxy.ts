@@ -53,6 +53,10 @@ export const config = {
      * - favicon.ico (favicon file)
      * Feel free to modify this pattern to include more paths.
      */
-    '/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)',
+    {
+      source: '/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)',
+      // The proxy only refreshes sessions, so visitors without a session cookie skip it
+      has: [{ type: 'header', key: 'cookie', value: '.*sb-.+-auth-token.*' }],
+    },
   ],
 }

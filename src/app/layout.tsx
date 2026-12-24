@@ -18,6 +18,7 @@ const geistSans = Geist({
 const geistMono = Geist_Mono({
   variable: "--font-geist-mono",
   subsets: ["latin"],
+  preload: false, // Only used inside research details
 });
 
 export const viewport: Viewport = {
