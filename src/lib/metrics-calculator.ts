@@ -171,10 +171,12 @@ export function calculateMessageMetrics(messageParts: any[]): MessageMetrics {
 
 export function formatTime(minutes: number): string {
   if (minutes < 1) return '< 1m';
-  if (minutes < 60) return `${Math.round(minutes)}m`;
+  // Round once so 59.6 shows as "1h" and 119.6 as "2h", never "60m" or "1h 60m".
+  const totalMinutes = Math.round(minutes);
+  if (totalMinutes < 60) return `${totalMinutes}m`;
 
-  const hours = Math.floor(minutes / 60);
-  const mins = Math.round(minutes % 60);
+  const hours = Math.floor(totalMinutes / 60);
+  const mins = totalMinutes % 60;
 
   if (mins === 0) return `${hours}h`;
   return `${hours}h ${mins}m`;
